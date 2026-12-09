@@ -333,8 +333,9 @@ export function NavigationRail({
     <TooltipProvider>
       <aside
         className={cn(
-          'scrollbar-none flex h-full min-h-0 flex-col overflow-y-auto px-1 py-3 transition md:px-2 md:py-4 xl:px-3 xl:py-5',
-          isCollapsed ? 'w-10 md:w-14' : 'w-[204px]',
+          'scrollbar-none flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto bg-background/80 py-3 backdrop-blur-[2px] md:py-4 xl:py-5',
+          isCollapsed && 'items-center',
+          isXl ? 'px-3' : isCollapsed ? 'w-10 px-1 md:w-14' : 'w-[204px] px-3',
         )}
         style={isXl ? { width: isCollapsed ? 56 : 204 } : undefined}
       >
@@ -350,8 +351,8 @@ export function NavigationRail({
 
         <SidebarSection>
           <div className="flex flex-col px-1 py-3 transition md:px-2 md:py-4 xl:px-3 xl:py-4">
-            <nav aria-label="主导航" className="flex flex-col">
-              <div className="flex flex-col gap-1">
+            <nav aria-label="主导航" className={cn('flex flex-col', isCollapsed && 'items-center')}>
+              <div className={cn('flex flex-col gap-1', isCollapsed && 'items-center')}>
                 <NavButton
                   label="主页"
                   ariaLabel="主页"
@@ -478,7 +479,11 @@ export function NavigationRail({
 
         <SidebarSection>
           <div className="shrink-0 px-1 pb-3 transition md:px-2 xl:px-3">
-            <div role="group" aria-label="界面控制" className="pt-4">
+            <div
+              role="group"
+              aria-label="界面控制"
+              className={cn('pt-4', isCollapsed && 'flex justify-center')}
+            >
               <Separator className="bg-border/40 mb-3" />
               <div className={cn('flex flex-col gap-3', !isCollapsed && 'gap-3.5')}>
                 {multiColumnEnabled && onColumnPickerOpen ? (

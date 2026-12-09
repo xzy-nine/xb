@@ -36,6 +36,30 @@ import type { AuxiliaryColumn } from '@/lib/weibo/workspace/workspace-store'
 export { useAppShellContext } from '@/lib/weibo/app/app-shell-context'
 
 /** Routes whose primary feed scrolls inside ShellFrame `<main>` (timeline + profile posts). */
+function readDocumentScrollTop(): number {
+  return (
+    window.scrollY ||
+    document.scrollingElement?.scrollTop ||
+    document.documentElement.scrollTop ||
+    0
+  )
+}
+
+function writeDocumentScrollTop(top: number) {
+  const nextTop = Math.max(0, top)
+  if (readDocumentScrollTop() === nextTop) return
+  window.scrollTo?.({ top: nextTop, behavior: 'instant' })
+  if (document.scrollingElement) {
+    document.scrollingElement.scrollTop = nextTop
+  } else {
+    document.documentElement.scrollTop = nextTop
+  }
+}
+
+function readDocumentScrollHeight(): number {
+  return document.scrollingElement?.scrollHeight ?? document.documentElement.scrollHeight
+}
+
 function mainScrollRestorationKey(pathname: string, search: string): string | null {
   const page = parseWeiboUrl(new URL(`${pathname}${search}`, window.location.origin).href)
   if (PAGE_KINDS_WITH_SCROLL_RESTORATION.has(page.kind)) {
@@ -185,6 +209,23 @@ export function ShellFrame({
   const columnWidthPx = useAppSettings((state) =>
     resolveColumnWidthPx(state.navigation.columnWidth, state.navigation.customColumnWidth),
   )
+  const shellLayout = useAppSettings((state) => state.navigation.shellLayout)
+  const useDocumentScroll = multiColumnEnabled && auxiliaryColumns.length === 0
+  const navigationRail = (
+    <NavigationRail
+      pageKind={pageKind}
+      viewingProfileUserId={viewingProfileUserId}
+      rewriteEnabled={rewriteEnabled}
+      theme={theme}
+      onRewriteEnabledChange={onRewriteEnabledChange}
+      onThemeChange={onThemeChange}
+      onSettingsOpen={onSettingsOpen}
+      onComposeOpen={onComposeOpen}
+      onColumnPickerOpen={onColumnPickerOpen}
+      onPrimaryNavigate={() => onFocusAuxiliaryColumn?.(null)}
+      onSidebarCollapsedChange={onSidebarCollapsedChange ?? (() => undefined)}
+    />
+  )
 
   const [mainScrollRoot, setMainScrollRoot] = useState<HTMLDivElement | null>(null)
   const [immersiveHeaderState, setImmersiveHeaderState] = useState({
@@ -206,6 +247,9 @@ export function ShellFrame({
   const contentColumnFrameRef = useRef<number | null>(null)
   const contentColumnAnimateStopRef = useRef<(() => void) | null>(null)
   const lastScrollTopRef = useRef(0)
+  const useDocumentScrollRef = useRef(useDocumentScroll)
+  const previousUseDocumentScrollRef = useRef(useDocumentScroll)
+  const lastMainScrollTopRef = useRef(0)
   const scrollDirectionRef = useRef<'up' | 'down' | null>(null)
   const scrollDirectionStartRef = useRef(0)
   const assignShellRef = useCallback(
@@ -215,6 +259,24 @@ export function ShellFrame({
     },
     [mainRef],
   )
+  useLayoutEffect(() => {
+    useDocumentScrollRef.current = useDocumentScroll
+    if (previousUseDocumentScrollRef.current === useDocumentScroll) return
+    previousUseDocumentScrollRef.current = useDocumentScroll
+
+    if (useDocumentScroll) {
+      writeDocumentScrollTop(lastMainScrollTopRef.current)
+      return
+    }
+
+    const preservedTop = lastMainScrollTopRef.current || readDocumentScrollTop()
+    writeDocumentScrollTop(0)
+    const main = readMainScrollRoot(mainRef)
+    if (main) {
+      main.scrollTop = preservedTop
+    }
+  }, [mainRef, useDocumentScroll])
+
   const handleImmersiveModeChange = useCallback(
     (enabled: boolean) => {
       if (enabled === immersiveMode) {
@@ -382,11 +444,12 @@ export function ShellFrame({
 
   useEffect(() => {
     const main = readMainScrollRoot(mainRef)
-    if (!main) {
+    if (!useDocumentScroll && !main) {
       return
     }
     const onScroll = () => {
-      const scrollTop = main.scrollTop
+      const scrollTop = useDocumentScroll ? readDocumentScrollTop() : (main?.scrollTop ?? 0)
+      lastMainScrollTopRef.current = scrollTop
 
       if (immersiveMode) {
         if (scrollTop <= 24) {
@@ -413,11 +476,14 @@ export function ShellFrame({
 
       const { pathname, search } = locationRef.current
       const key = mainScrollRestorationKey(pathname, search)
+      const feedRoot = contentMainRef.current ?? main
       if (key) {
-        savedMainScrollByRouteRef.current[key] = main.scrollTop
+        savedMainScrollByRouteRef.current[key] = scrollTop
 
         // Save the ID of the first visible feed item in viewport
-        const feedElements = Array.from(main.querySelectorAll('[data-feed-id]')) as HTMLElement[]
+        const feedElements = Array.from(
+          feedRoot?.querySelectorAll('[data-feed-id]') ?? [],
+        ) as HTMLElement[]
         for (const element of feedElements) {
           const rect = element.getBoundingClientRect()
           if (rect.top >= -100 && rect.top < window.innerHeight) {
@@ -430,9 +496,19 @@ export function ShellFrame({
         }
       }
     }
-    main.addEventListener('scroll', onScroll, { passive: true })
-    return () => main.removeEventListener('scroll', onScroll)
-  }, [immersiveMode, mainRef, setAreImmersiveHeadersHidden])
+    const offs: Array<() => void> = []
+    if (useDocumentScroll) {
+      window.addEventListener('scroll', onScroll, { passive: true })
+      offs.push(() => window.removeEventListener('scroll', onScroll))
+    }
+    if (main) {
+      main.addEventListener('scroll', onScroll, { passive: true })
+      offs.push(() => main.removeEventListener('scroll', onScroll))
+    }
+    return () => {
+      offs.forEach((off) => off())
+    }
+  }, [immersiveMode, mainRef, setAreImmersiveHeadersHidden, useDocumentScroll])
 
   useEffect(() => {
     lastScrollTopRef.current = readMainScrollRoot(mainRef)?.scrollTop ?? 0
@@ -441,67 +517,47 @@ export function ShellFrame({
   }, [immersiveMode, mainRef])
 
   useLayoutEffect(() => {
-    const main = readMainScrollRoot(mainRef)
     const key = mainScrollRestorationKey(location.pathname, location.search)
-    if (!main || !key) {
-      return
-    }
+    if (!key) return
+    const isDocumentScroll = useDocumentScrollRef.current
+    const main = readMainScrollRoot(mainRef)
+    if (!isDocumentScroll && !main) return
     const y = savedMainScrollByRouteRef.current[key] ?? 0
     const anchorId = savedScrollAnchorByRouteRef.current[key]
-
-    // Prefer anchor-based restoration over pixel-based
-    if (anchorId) {
-      const anchorElement = main.querySelector(`[data-feed-id="${anchorId}"]`) as HTMLElement | null
-      if (anchorElement) {
-        // Scroll anchor element to the same viewport position as when saved
-        const targetScrollTop = anchorElement.offsetTop - 100
-        main.scrollTop = targetScrollTop
+    const readHeight = () => (isDocumentScroll ? readDocumentScrollHeight() : main!.scrollHeight)
+    const restore = () => {
+      const feedRoot = contentMainRef.current ?? main
+      const anchor =
+        anchorId && feedRoot
+          ? (feedRoot.querySelector('[data-feed-id="' + anchorId + '"]') as HTMLElement | null)
+          : null
+      const targetTop = Math.max(0, anchor ? anchor.offsetTop - 100 : y)
+      lastMainScrollTopRef.current = targetTop
+      if (isDocumentScroll) {
+        writeDocumentScrollTop(targetTop)
       } else {
-        // Fallback to pixel position if anchor element not found
-        main.scrollTop = y
-      }
-    } else {
-      main.scrollTop = y
-    }
-
-    // Monitor content height changes and re-anchor
-    let lastScrollHeight = main.scrollHeight
-    let stableCount = 0
-    let checkCount = 0
-    const maxChecks = 20
-    const requiredStableChecks = 3
-
-    const checkAndCorrect = () => {
-      checkCount++
-      const currentScrollHeight = main.scrollHeight
-      const heightChanged = currentScrollHeight !== lastScrollHeight
-
-      if (heightChanged) {
-        // Re-anchor when content height changes
-        if (anchorId) {
-          const anchorElement = main.querySelector(
-            `[data-feed-id="${anchorId}"]`,
-          ) as HTMLElement | null
-          if (anchorElement) {
-            const targetScrollTop = anchorElement.offsetTop - 100
-            main.scrollTop = targetScrollTop
-          }
-        }
-        stableCount = 0
-      } else {
-        stableCount++
-      }
-
-      lastScrollHeight = currentScrollHeight
-
-      if (stableCount < requiredStableChecks && checkCount < maxChecks) {
-        timerId = setTimeout(checkAndCorrect, 100)
+        main!.scrollTop = targetTop
       }
     }
-
-    let timerId = setTimeout(checkAndCorrect, 100)
-
-    return () => clearTimeout(timerId)
+    restore()
+    let lastHeight = readHeight()
+    let stableChecks = 0
+    let checks = 0
+    let timerId = 0
+    const check = () => {
+      checks += 1
+      const nextHeight = readHeight()
+      if (nextHeight !== lastHeight) {
+        restore()
+        lastHeight = nextHeight
+        stableChecks = 0
+      } else {
+        stableChecks += 1
+      }
+      if (stableChecks < 3 && checks < 20) timerId = window.setTimeout(check, 100)
+    }
+    timerId = window.setTimeout(check, 100)
+    return () => window.clearTimeout(timerId)
   }, [location.pathname, location.search, mainRef])
 
   useEffect(() => {
@@ -561,23 +617,28 @@ export function ShellFrame({
           >
             跳到主要内容
           </a>
-          <div className="h-screen shrink-0">
-            <NavigationRail
-              pageKind={pageKind}
-              viewingProfileUserId={viewingProfileUserId}
-              rewriteEnabled={rewriteEnabled}
-              theme={theme}
-              onRewriteEnabledChange={onRewriteEnabledChange}
-              onThemeChange={onThemeChange}
-              onSettingsOpen={onSettingsOpen}
-              onComposeOpen={onComposeOpen}
-              onColumnPickerOpen={onColumnPickerOpen}
-              onPrimaryNavigate={() => onFocusAuxiliaryColumn?.(null)}
-              onSidebarCollapsedChange={onSidebarCollapsedChange ?? (() => undefined)}
-            />
-          </div>
+          {shellLayout === 'threads' ? (
+            <div
+              className={cn('h-screen shrink-0', useDocumentScroll && 'sticky top-0 self-start')}
+            >
+              {navigationRail}
+            </div>
+          ) : null}
           <SortableColumnCanvas
             auxiliaryColumns={auxiliaryColumns}
+            shellLayout={shellLayout}
+            leading={
+              shellLayout === 'x' ? (
+                <div
+                  className={cn(
+                    'shrink-0',
+                    useDocumentScroll ? 'sticky top-0 h-screen self-start' : 'h-full',
+                  )}
+                >
+                  {navigationRail}
+                </div>
+              ) : null
+            }
             columnWidthPx={columnWidthPx}
             focusedColumnId={focusedColumnId ?? null}
             canvasScrollLeft={canvasScrollLeft}

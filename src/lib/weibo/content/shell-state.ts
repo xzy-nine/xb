@@ -18,10 +18,18 @@ import {
   markWeiboPageReady,
 } from '@/lib/weibo/content/page-takeover'
 import { parseWeiboUrl } from '@/lib/weibo/route/parse-weibo-url'
+import type { WorkspaceStore } from '@/lib/weibo/workspace/workspace-store'
 
 const OVERFLOW_STORAGE_KEY = 'data-xb-previous-overflow'
 const ROOT_OVERFLOW_X_STORAGE_KEY = 'data-xb-previous-root-overflow-x'
+const ROOT_OVERFLOW_Y_STORAGE_KEY = 'data-xb-previous-root-overflow-y'
 const BODY_OVERFLOW_X_STORAGE_KEY = 'data-xb-previous-body-overflow-x'
+const BODY_OVERFLOW_Y_STORAGE_KEY = 'data-xb-previous-body-overflow-y'
+const ROOT_COLOR_SCHEME_STORAGE_KEY = 'data-xb-previous-root-color-scheme'
+const ROOT_BG_STORAGE_KEY = 'data-xb-previous-root-background-color'
+const BODY_BG_STORAGE_KEY = 'data-xb-previous-body-background-color'
+const ROOT_HEIGHT_STORAGE_KEY = 'data-xb-previous-root-height'
+const BODY_HEIGHT_STORAGE_KEY = 'data-xb-previous-body-height'
 const DEFAULT_UI_FONT_SIZE: UiFontSize = 14
 const UI_TEXT_SIZES = {
   '--text-xs': 12,
@@ -64,38 +72,142 @@ function clearCustomThemeVariables(container: HTMLElement) {
   }
 }
 
-function lockDocumentHorizontalOverflow() {
+function captureDocumentTakeoverStyles() {
   const root = document.documentElement
   const body = document.body
 
-  // 先于 overflow 简写取值，简写会把 overflowX 一并置为 hidden。
+  if (!root.hasAttribute(OVERFLOW_STORAGE_KEY)) {
+    root.setAttribute(OVERFLOW_STORAGE_KEY, root.style.overflow || '')
+  }
   if (!root.hasAttribute(ROOT_OVERFLOW_X_STORAGE_KEY)) {
     root.setAttribute(ROOT_OVERFLOW_X_STORAGE_KEY, root.style.overflowX)
+  }
+  if (!root.hasAttribute(ROOT_OVERFLOW_Y_STORAGE_KEY)) {
+    root.setAttribute(ROOT_OVERFLOW_Y_STORAGE_KEY, root.style.overflowY)
   }
   if (body && !root.hasAttribute(BODY_OVERFLOW_X_STORAGE_KEY)) {
     root.setAttribute(BODY_OVERFLOW_X_STORAGE_KEY, body.style.overflowX)
   }
+  if (body && !root.hasAttribute(BODY_OVERFLOW_Y_STORAGE_KEY)) {
+    root.setAttribute(BODY_OVERFLOW_Y_STORAGE_KEY, body.style.overflowY)
+  }
+  if (!root.hasAttribute(ROOT_COLOR_SCHEME_STORAGE_KEY)) {
+    root.setAttribute(ROOT_COLOR_SCHEME_STORAGE_KEY, root.style.colorScheme)
+  }
+  if (!root.hasAttribute(ROOT_BG_STORAGE_KEY)) {
+    root.setAttribute(ROOT_BG_STORAGE_KEY, root.style.backgroundColor)
+  }
+  if (body && !root.hasAttribute(BODY_BG_STORAGE_KEY)) {
+    root.setAttribute(BODY_BG_STORAGE_KEY, body.style.backgroundColor)
+  }
+  if (!root.hasAttribute(ROOT_HEIGHT_STORAGE_KEY)) {
+    root.setAttribute(ROOT_HEIGHT_STORAGE_KEY, root.style.height)
+  }
+  if (body && !root.hasAttribute(BODY_HEIGHT_STORAGE_KEY)) {
+    root.setAttribute(BODY_HEIGHT_STORAGE_KEY, body.style.height)
+  }
+}
 
+function restoreDocumentScrollHeight() {
+  const root = document.documentElement
+  const body = document.body
+  const previousRootHeight = root.getAttribute(ROOT_HEIGHT_STORAGE_KEY)
+  const previousBodyHeight = root.getAttribute(BODY_HEIGHT_STORAGE_KEY)
+
+  if (previousRootHeight !== null) root.style.height = previousRootHeight
+  if (previousBodyHeight !== null && body) body.style.height = previousBodyHeight
+}
+
+function applyDocumentTakeoverStyles({
+  useDocumentScroll,
+  isDark,
+  backgroundColor,
+}: {
+  useDocumentScroll: boolean
+  isDark: boolean
+  backgroundColor: string
+}) {
+  const root = document.documentElement
+  const body = document.body
+
+  captureDocumentTakeoverStyles()
+
+  root.style.colorScheme = isDark ? 'dark' : 'light'
+  root.style.backgroundColor = backgroundColor
+  if (body) {
+    body.style.backgroundColor = backgroundColor
+  }
+
+  if (useDocumentScroll) {
+    // 单列使用文档滚动：
+    // 1) html 必须双轴保持 overflow: visible，body 的 overflow 才会按 CSS 规范传播到视口；
+    //    否则 react-photo-view / Radix Dialog 给 body 设 overflow: hidden 时，
+    //    body 会自己变成滚动容器，导致 sticky 侧栏/顶栏脱锚消失，或配合宿主页 height: 100% 滚回顶部。
+    // 2) 横向防溢出由影子树根容器的 overflow-x-clip 兜底，不破坏 sticky。
+    // 3) html/body 设为 height: auto，避免宿主页 height: 100% 锁死文档高度。
+    root.style.height = 'auto'
+    root.style.overflow = 'visible'
+    root.scrollLeft = 0
+    if (body) {
+      body.style.height = 'auto'
+      body.style.overflow = 'visible'
+      body.scrollLeft = 0
+    }
+    return
+  }
+
+  restoreDocumentScrollHeight()
+
+  root.style.overflow = 'hidden'
   root.style.overflowX = 'hidden'
+  root.style.overflowY = 'hidden'
   root.scrollLeft = 0
   if (body) {
+    body.style.overflow = ''
     body.style.overflowX = 'hidden'
+    body.style.overflowY = ''
     body.scrollLeft = 0
   }
 }
 
-function restoreDocumentHorizontalOverflow() {
+function restoreDocumentTakeoverStyles() {
   const root = document.documentElement
-  const previousRootOverflowX = root.getAttribute(ROOT_OVERFLOW_X_STORAGE_KEY)
-  const previousBodyOverflowX = root.getAttribute(BODY_OVERFLOW_X_STORAGE_KEY)
   const body = document.body
+  const previousOverflow = root.getAttribute(OVERFLOW_STORAGE_KEY)
+  const previousRootOverflowX = root.getAttribute(ROOT_OVERFLOW_X_STORAGE_KEY)
+  const previousRootOverflowY = root.getAttribute(ROOT_OVERFLOW_Y_STORAGE_KEY)
+  const previousBodyOverflowX = root.getAttribute(BODY_OVERFLOW_X_STORAGE_KEY)
+  const previousBodyOverflowY = root.getAttribute(BODY_OVERFLOW_Y_STORAGE_KEY)
+  const previousColorScheme = root.getAttribute(ROOT_COLOR_SCHEME_STORAGE_KEY)
+  const previousRootBackground = root.getAttribute(ROOT_BG_STORAGE_KEY)
+  const previousBodyBackground = root.getAttribute(BODY_BG_STORAGE_KEY)
 
-  // 简写 overflowY 单独复位，避免覆盖刚恢复的 overflowX。
-  root.style.removeProperty('overflow')
+  root.style.overflow =
+    previousOverflow !== null && previousOverflow !== '' ? previousOverflow : 'auto'
   if (previousRootOverflowX !== null) root.style.overflowX = previousRootOverflowX
-  if (previousBodyOverflowX !== null && body) body.style.overflowX = previousBodyOverflowX
+  if (previousRootOverflowY !== null && previousRootOverflowY !== '') {
+    root.style.overflowY = previousRootOverflowY
+  }
+  if (body) {
+    body.style.overflow = ''
+    if (previousBodyOverflowX !== null) body.style.overflowX = previousBodyOverflowX
+    if (previousBodyOverflowY !== null) body.style.overflowY = previousBodyOverflowY
+  }
+  if (previousColorScheme !== null) root.style.colorScheme = previousColorScheme
+  if (previousRootBackground !== null) root.style.backgroundColor = previousRootBackground
+  if (previousBodyBackground !== null && body) body.style.backgroundColor = previousBodyBackground
+  restoreDocumentScrollHeight()
+
+  root.removeAttribute(OVERFLOW_STORAGE_KEY)
   root.removeAttribute(ROOT_OVERFLOW_X_STORAGE_KEY)
+  root.removeAttribute(ROOT_OVERFLOW_Y_STORAGE_KEY)
   root.removeAttribute(BODY_OVERFLOW_X_STORAGE_KEY)
+  root.removeAttribute(BODY_OVERFLOW_Y_STORAGE_KEY)
+  root.removeAttribute(ROOT_COLOR_SCHEME_STORAGE_KEY)
+  root.removeAttribute(ROOT_BG_STORAGE_KEY)
+  root.removeAttribute(BODY_BG_STORAGE_KEY)
+  root.removeAttribute(ROOT_HEIGHT_STORAGE_KEY)
+  root.removeAttribute(BODY_HEIGHT_STORAGE_KEY)
 }
 
 function clearTypographyVariables(container: HTMLElement) {
@@ -166,17 +278,22 @@ export function bindShellState({
   portalContainer,
   appRoot,
   settingsStore,
+  workspaceStore,
 }: {
   container: HTMLElement
   portalContainer?: HTMLElement | null
   appRoot: HTMLElement
   settingsStore: AppSettingsStore
+  workspaceStore?: WorkspaceStore
 }) {
   const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+  let lastUseDocumentScroll = (workspaceStore?.getState().auxiliaryColumns.length ?? 0) === 0
 
   const applyShellState = () => {
     const settings = settingsStore.getState()
     const isDark = resolveIsDarkMode(settings.appearance.theme, mediaQuery.matches)
+    const useDocumentScroll = (workspaceStore?.getState().auxiliaryColumns.length ?? 0) === 0
+    lastUseDocumentScroll = useDocumentScroll
 
     // 标准 Dialog/Select/DropdownMenu/HoverCard 等通过 getUiPortalContainer() 渲染到
     // #xb-portal-root。它承载独立的主题作用域：写在同一处可保证无论它被挂在哪里
@@ -194,11 +311,13 @@ export function bindShellState({
       ? DARK_BG_PRESETS.find((p) => p.key === settings.appearance.darkModeBgColor)
       : LIGHT_BG_PRESETS.find((p) => p.key === settings.appearance.lightModeBgColor)
 
-    for (const target of themeTargets) {
-      if (preset) {
+    let resolvedBackgroundColor = ''
+    if (preset) {
+      for (const target of themeTargets) {
         target.style.setProperty('--background', preset.background)
         target.style.setProperty('--card', preset.card)
       }
+      resolvedBackgroundColor = preset.background
     }
 
     const customThemeCss = isDark
@@ -214,9 +333,10 @@ export function bindShellState({
     } else {
       // Inject default theme CSS variables so shadow DOM gets all semantic colors.
       const defaultPreset = CUSTOM_THEME_PRESETS.find((p) => p.key === 'default')
+      let variables: Record<string, string> = {}
       if (defaultPreset) {
         const css = isDark ? defaultPreset.darkCss : defaultPreset.lightCss
-        const variables = parseCustomThemeVariables(css)
+        variables = parseCustomThemeVariables(css)
         for (const target of themeTargets) {
           for (const [name, value] of Object.entries(variables)) {
             target.style.setProperty(name, value)
@@ -229,6 +349,9 @@ export function bindShellState({
           target.style.setProperty('--background', preset.background)
           target.style.setProperty('--card', preset.card)
         }
+      }
+      if (!preset && variables['--background']) {
+        resolvedBackgroundColor = variables['--background']
       }
     }
 
@@ -250,11 +373,7 @@ export function bindShellState({
     // so Weibo's native UI is visible and functional.
     if (!isRouteSupported()) {
       container.style.display = 'none'
-      const previousOverflow = document.documentElement.getAttribute(OVERFLOW_STORAGE_KEY)
-      document.documentElement.style.overflow =
-        previousOverflow !== null && previousOverflow !== '' ? previousOverflow : 'auto'
-      document.documentElement.removeAttribute(OVERFLOW_STORAGE_KEY)
-      restoreDocumentHorizontalOverflow()
+      restoreDocumentTakeoverStyles()
       clearPageTakeover(appRoot)
       return
     }
@@ -263,27 +382,27 @@ export function bindShellState({
     container.style.removeProperty('display')
 
     if (settings.appearance.rewriteEnabled) {
-      if (!document.documentElement.hasAttribute(OVERFLOW_STORAGE_KEY)) {
-        document.documentElement.setAttribute(
-          OVERFLOW_STORAGE_KEY,
-          document.documentElement.style.overflow || '',
-        )
-      }
-      lockDocumentHorizontalOverflow()
-      document.documentElement.style.overflow = 'hidden'
+      applyDocumentTakeoverStyles({
+        useDocumentScroll,
+        isDark,
+        backgroundColor: resolvedBackgroundColor,
+      })
       applyPageTakeover(appRoot)
       return
     }
 
-    const previousOverflow = document.documentElement.getAttribute(OVERFLOW_STORAGE_KEY)
-    restoreDocumentHorizontalOverflow()
-    document.documentElement.style.overflow =
-      previousOverflow !== null && previousOverflow !== '' ? previousOverflow : 'auto'
-    document.documentElement.removeAttribute(OVERFLOW_STORAGE_KEY)
+    restoreDocumentTakeoverStyles()
     clearPageTakeover(appRoot)
   }
 
   const unsubscribe = settingsStore.subscribe(applyShellState)
+  const unsubscribeWorkspace = workspaceStore?.subscribe((state) => {
+    const nextUseDocumentScroll = state.auxiliaryColumns.length === 0
+    if (nextUseDocumentScroll !== lastUseDocumentScroll) {
+      lastUseDocumentScroll = nextUseDocumentScroll
+      applyShellState()
+    }
+  })
   const onSystemThemeChange = () => applyShellState()
 
   // Re-evaluate shell state when URL changes (SPA navigation)
@@ -314,6 +433,7 @@ export function bindShellState({
 
   return () => {
     unsubscribe()
+    unsubscribeWorkspace?.()
     window.removeEventListener('popstate', onUrlChange)
     mediaQuery.removeEventListener('change', onSystemThemeChange)
     history.pushState = originalPushState
@@ -336,11 +456,7 @@ export function bindShellState({
       portalContainer.style.removeProperty('--font-serif')
     }
     container.style.removeProperty('display')
-    const previousOverflow = document.documentElement.getAttribute(OVERFLOW_STORAGE_KEY)
-    restoreDocumentHorizontalOverflow()
-    document.documentElement.style.overflow =
-      previousOverflow !== null && previousOverflow !== '' ? previousOverflow : 'auto'
-    document.documentElement.removeAttribute(OVERFLOW_STORAGE_KEY)
+    restoreDocumentTakeoverStyles()
     clearPageTakeover(appRoot)
   }
 }

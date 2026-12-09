@@ -17,7 +17,11 @@ import {
   resetMainScrollRoot,
   scrollMainScrollRootToTop,
 } from '@/lib/weibo/app/main-scroll-root'
-import { createBrowserPageRuntime, PageRuntimeProvider } from '@/lib/weibo/app/page-runtime'
+import {
+  canGoBackInBrowserHistory,
+  createBrowserPageRuntime,
+  PageRuntimeProvider,
+} from '@/lib/weibo/app/page-runtime'
 import { AuthRequiredDialog } from '@/lib/weibo/components/auth-required-dialog'
 import { CommentModal } from '@/lib/weibo/components/comment-modal'
 import { ComposeDialog } from '@/lib/weibo/components/compose-dialog'
@@ -100,15 +104,17 @@ export function AppShell() {
 
   useEffect(() => onUnauthorized(() => setAuthDialogOpen(true)), [])
 
+  const useDocumentScroll = auxiliaryColumns.length === 0
+
   const pageRuntime = useMemo(
     () =>
       createBrowserPageRuntime({
         page,
         navigate,
-        getScrollRoot: () => readMainScrollRoot(mainScrollRoot),
-        canGoBack: window.history.length > 2 && page.kind !== 'home',
+        getScrollRoot: () => (useDocumentScroll ? null : readMainScrollRoot(mainScrollRoot)),
+        canGoBack: canGoBackInBrowserHistory() && page.kind !== 'home',
       }),
-    [mainScrollRoot, navigate, page],
+    [mainScrollRoot, navigate, page, useDocumentScroll],
   )
 
   const resetMainScroll = useCallback(() => {
@@ -306,7 +312,9 @@ export function AppShell() {
               onMoveAuxiliaryColumn={(columnId, targetIndex) => moveColumn(columnId, targetIndex)}
               onWidthAuxiliaryColumn={(columnId, width) => setColumnWidth(columnId, width)}
               onMainWidthChange={(width) =>
-                updateSettings({ navigation: { customColumnWidth: width } })
+                updateSettings({
+                  navigation: { columnWidth: 'custom', customColumnWidth: width },
+                })
               }
               onFocusAuxiliaryColumn={(columnId) => persistWorkspaceChange(focusColumn(columnId))}
               focusedColumnId={focusedColumnId}

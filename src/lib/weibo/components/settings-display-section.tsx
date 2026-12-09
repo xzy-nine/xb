@@ -28,6 +28,7 @@ import {
   type ColumnWidth,
   type FlatAppSettings,
   type MotionPreference,
+  type ShellLayout,
 } from '@/lib/app-settings'
 import { type AppSettingsStoreState, useAppSettings, useShallow } from '@/lib/app-settings-store'
 import type { CustomContentWidth } from '@/lib/app-settings.custom'
@@ -46,11 +47,17 @@ const DISPLAY_SETTING_KEYS = [
   'contentWidth',
   'customContentWidth',
   'multiColumnEnabled',
+  'shellLayout',
   'columnWidth',
   'customColumnWidth',
   'motionPreference',
   'darkModeImageDim',
 ] as const satisfies readonly (keyof FlatAppSettings)[]
+
+const SHELL_LAYOUT_OPTIONS = [
+  { value: 'threads', label: 'Threads' },
+  { value: 'x', label: 'X' },
+] as const
 
 const WIDTH_OPTIONS = [
   { value: 'narrower', label: '更窄' },
@@ -160,6 +167,7 @@ export function SettingsDisplaySection({
       contentWidth: state.features.contentWidth,
       customContentWidth: state.features.customContentWidth,
       multiColumnEnabled: state.features.multiColumnEnabled,
+      shellLayout: state.navigation.shellLayout,
       columnWidth: state.navigation.columnWidth,
       customColumnWidth: state.navigation.customColumnWidth,
       motionPreference: state.appearance.motionPreference,
@@ -201,9 +209,25 @@ export function SettingsDisplaySection({
           />
         </Field>
 
+        <Field
+          label="界面布局"
+          description="Threads 把导航固定在左侧，列可以横向滚动。X 让导航贴着主列并整体居中，超出的列不滚动"
+        >
+          <OptionPills
+            label="界面布局"
+            value={settings.shellLayout}
+            options={SHELL_LAYOUT_OPTIONS}
+            onChange={(value) =>
+              void updateSettings({
+                navigation: { shellLayout: value as ShellLayout },
+              })
+            }
+          />
+        </Field>
+
         <WidthControl
           label="列宽度"
-          description="调整多列模式下每一列的宽度"
+          description="调整每一列的宽度"
           value={settings.columnWidth}
           customValue={settings.customColumnWidth}
           customLabel="自定义列宽度"

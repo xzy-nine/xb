@@ -4,6 +4,7 @@ import { APP_SETTINGS_STORAGE_KEY } from '@/lib/app-settings'
 import { createAppSettingsStore } from '@/lib/app-settings-store'
 import { resolveFontFamilyStack } from '@/lib/font-loader'
 import { bindShellState } from '@/lib/weibo/content/shell-state'
+import { createWorkspaceStore } from '@/lib/weibo/workspace/workspace-store'
 
 vi.mock('@/lib/font-loader', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/font-loader')>()
@@ -129,13 +130,21 @@ describe('bindShellState', () => {
     expect(container.hasAttribute('data-xb-ui-font-size')).toBe(false)
   })
 
-  it('locks document horizontal overflow during takeover and restores it on unbind', async () => {
+  it('uses document scroll with visible root/body overflow when single-column, locks in multi-column, and restores on unbind', async () => {
     const container = document.createElement('div')
     const appRoot = document.createElement('div')
     document.documentElement.style.overflowX = 'scroll'
+    document.documentElement.style.colorScheme = ''
+    document.documentElement.style.backgroundColor = ''
     document.body.style.overflowX = 'auto'
+    document.body.style.overflowY = ''
+    document.body.style.backgroundColor = ''
     const store = createAppSettingsStore({
       get: async () => ({ [APP_SETTINGS_STORAGE_KEY]: undefined }),
+      set: async () => {},
+    })
+    const workspaceStore = createWorkspaceStore({
+      get: async () => ({}),
       set: async () => {},
     })
 
@@ -152,6 +161,7 @@ describe('bindShellState', () => {
       container,
       appRoot,
       settingsStore: store,
+      workspaceStore,
     })
 
     await store.getState().updateSettings({
@@ -161,9 +171,44 @@ describe('bindShellState', () => {
     expect(container.classList.contains('dark')).toBe(true)
     expect(container.style.colorScheme).toBe('dark')
     expect(appRoot.getAttribute('data-xb-hidden')).toBe('true')
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    expect(document.documentElement.style.backgroundColor).toBe('oklch(0.1908 0.002 106.59)')
+    expect(document.body.style.backgroundColor).toBe('oklch(0.1908 0.002 106.59)')
+    expect(document.documentElement.style.overflow).toBe('visible')
+    expect(document.documentElement.style.overflowX).toBe('visible')
+    expect(document.documentElement.style.overflowY).toBe('visible')
+    expect(document.documentElement.style.height).toBe('auto')
+    expect(document.body.style.overflow).toBe('visible')
+    expect(document.body.style.overflowX).toBe('visible')
+    expect(document.body.style.overflowY).toBe('visible')
+    expect(document.body.style.height).toBe('auto')
+
+    // 模拟 react-photo-view 打开/关闭大图时对 body.style.overflow 的保存与恢复
+    const savedBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    expect(document.documentElement.style.overflow).toBe('visible')
+    document.body.style.overflow = savedBodyOverflow
+    expect(document.body.style.overflow).toBe('visible')
+
+    const columnId = await workspaceStore.getState().addColumn({ kind: 'explore' })
+
+    expect(document.documentElement.style.height).toBe('')
+    expect(document.body.style.height).toBe('')
     expect(document.documentElement.style.overflow).toBe('hidden')
     expect(document.documentElement.style.overflowX).toBe('hidden')
     expect(document.body.style.overflowX).toBe('hidden')
+    expect(document.body.style.overflowY).toBe('')
+
+    await workspaceStore.getState().removeColumn(columnId)
+
+    expect(document.documentElement.style.overflow).toBe('visible')
+    expect(document.documentElement.style.overflowX).toBe('visible')
+    expect(document.documentElement.style.overflowY).toBe('visible')
+    expect(document.documentElement.style.height).toBe('auto')
+    expect(document.body.style.overflow).toBe('visible')
+    expect(document.body.style.overflowX).toBe('visible')
+    expect(document.body.style.overflowY).toBe('visible')
+    expect(document.body.style.height).toBe('auto')
 
     cleanup()
 
@@ -172,7 +217,13 @@ describe('bindShellState', () => {
     expect(appRoot.getAttribute('data-xb-hidden')).toBeNull()
     expect(document.documentElement.style.overflowY).toBe('auto')
     expect(document.documentElement.style.overflowX).toBe('scroll')
+    expect(document.documentElement.style.colorScheme).toBe('')
+    expect(document.documentElement.style.backgroundColor).toBe('')
+    expect(document.documentElement.style.height).toBe('')
+    expect(document.body.style.height).toBe('')
     expect(document.body.style.overflowX).toBe('auto')
+    expect(document.body.style.overflowY).toBe('')
+    expect(document.body.style.backgroundColor).toBe('')
   })
 
   it('applies custom theme variables for the active color mode', async () => {

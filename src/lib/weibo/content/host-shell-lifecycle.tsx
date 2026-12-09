@@ -105,6 +105,7 @@ export async function mountWeiboHostShell({
         portalContainer,
         appRoot: regions.appRoot,
         settingsStore,
+        workspaceStore,
       })
       const root = createRoot(container)
       root.render(

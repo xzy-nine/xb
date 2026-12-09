@@ -91,6 +91,13 @@ src/
   `customColumnWidth` are navigation settings. Custom and dragged widths share
   `clampColumnWidth`: minimum 300px, no maximum. Waterfall columns are disabled
   while the column canvas is active.
+- **Shell layout**: `navigation.shellLayout` selects the multi-column canvas
+  arrangement: `threads` fixes the navigation rail on the left and lets columns
+  scroll horizontally; `x` places the rail beside the primary column and centers
+  the whole row, with horizontal overflow clipped. `app-shell-layout.tsx` and
+  `sortable-column-canvas.tsx` consume it. When the canvas has no auxiliary
+  column, the primary column scrolls with the document instead of an internal
+  container, and `shell-state.ts` releases the document overflow accordingly.
 - **Feature-branch settings**: `app-settings.custom.ts` adds the fields merged
   into the grouped schema. Appearance: status detail popup, background and glass.
   Navigation: `immersiveMode`, right rail toggles. Feed: waterfall columns.

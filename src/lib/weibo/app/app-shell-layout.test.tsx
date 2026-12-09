@@ -490,4 +490,126 @@ describe('ShellFrame', () => {
     expect(animateTo).toHaveBeenCalled()
     expect(animateTo.mock.calls[0]?.[1]).toBe(0)
   })
+  it('uses browser document scroll when only the primary column is open', () => {
+    const mainRef = createMainScrollRoot()
+    getAppSettingsStore().setState({
+      ...getAppSettingsStore().getState(),
+      features: { ...getAppSettingsStore().getState().features, multiColumnEnabled: true },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ShellFrame
+            pageKind="home"
+            viewingProfileUserId={null}
+            rewriteEnabled
+            theme="system"
+            contentWidth="standard"
+            customContentWidth={1200}
+            multiColumnEnabled
+            onRewriteEnabledChange={vi.fn()}
+            onThemeChange={vi.fn()}
+            onSettingsOpen={vi.fn()}
+            onComposeOpen={vi.fn()}
+            auxiliaryColumns={[]}
+            mainRef={mainRef}
+            appShellContext={mockAppShellContext}
+          >
+            <div>center content</div>
+          </ShellFrame>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(document.querySelector('[data-primary-column] .xb-column-scroll')).toBeNull()
+    expect(readMainScrollRoot(mainRef)).toBeNull()
+
+    const navigation = screen.getByRole('navigation', { name: '主导航' })
+    expect(navigation.closest('aside')?.parentElement).toHaveClass('sticky', 'top-0', 'self-start')
+  })
+
+  it('scrolls the main column when the wheel is over blank workspace space', () => {
+    const mainRef = createMainScrollRoot()
+    getAppSettingsStore().setState({
+      ...getAppSettingsStore().getState(),
+      features: { ...getAppSettingsStore().getState().features, multiColumnEnabled: true },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ShellFrame
+            pageKind="home"
+            viewingProfileUserId={null}
+            rewriteEnabled
+            theme="system"
+            contentWidth="standard"
+            customContentWidth={1200}
+            multiColumnEnabled
+            onRewriteEnabledChange={vi.fn()}
+            onThemeChange={vi.fn()}
+            onSettingsOpen={vi.fn()}
+            onComposeOpen={vi.fn()}
+            auxiliaryColumns={[{ id: 'column-1', source: { kind: 'explore' } }]}
+            mainRef={mainRef}
+            appShellContext={mockAppShellContext}
+          >
+            <div>center content</div>
+          </ShellFrame>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const main = document.querySelector<HTMLDivElement>('[data-primary-column] .xb-column-scroll')
+    const gutter = document.querySelector('[data-column-canvas] > div')
+    expect(main).not.toBeNull()
+    expect(gutter).not.toBeNull()
+    Object.defineProperty(main, 'scrollHeight', { configurable: true, value: 900 })
+    Object.defineProperty(main, 'clientHeight', { configurable: true, value: 300 })
+    main!.scrollTop = 12
+
+    expect(fireEvent.wheel(gutter!, { deltaY: 30 })).toBe(false)
+    expect(main!.scrollTop).toBe(42)
+  })
+
+  it('places the navigation beside the centered primary column in x layout', () => {
+    const store = getAppSettingsStore()
+    store.setState({
+      ...store.getState(),
+      features: { ...store.getState().features, multiColumnEnabled: true },
+      navigation: { ...store.getState().navigation, shellLayout: 'x' },
+    })
+    const mainRef = createMainScrollRoot()
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ShellFrame
+            pageKind="home"
+            viewingProfileUserId={null}
+            rewriteEnabled
+            theme="system"
+            contentWidth="standard"
+            customContentWidth={1200}
+            multiColumnEnabled
+            onRewriteEnabledChange={vi.fn()}
+            onThemeChange={vi.fn()}
+            onSettingsOpen={vi.fn()}
+            onComposeOpen={vi.fn()}
+            onColumnPickerOpen={vi.fn()}
+            auxiliaryColumns={[{ id: 'column-1', source: { kind: 'explore' } }]}
+            mainRef={mainRef}
+            appShellContext={mockAppShellContext}
+          >
+            <div>center content</div>
+          </ShellFrame>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const track = document.querySelector('[data-column-canvas] > div')
+    const navigation = screen.getByRole('navigation', { name: '主导航' })
+    const primaryColumn = document.querySelector('[data-primary-column]')
+    expect(track).toHaveClass('justify-center')
+    expect(track?.firstElementChild).toContainElement(navigation)
+    expect(track?.children[1]).toBe(primaryColumn)
+  })
 })

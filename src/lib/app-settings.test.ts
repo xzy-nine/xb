@@ -317,6 +317,66 @@ describe('app-settings', () => {
         weiboCardCollapsedMediaTypes: ['audio', 'image', 'audio', 'unknown'],
       }).feed.weiboCardCollapsedMediaTypes,
     ).toEqual(['image', 'audio'])
+    expect(
+      normalizeAppSettings({ weiboCardMediaDisplay: 'collapsed' } as never).feed
+        .weiboCardCollapsedMediaTypes,
+    ).toEqual([])
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaLayout: 'horizontal' }).feed
+        .weiboCardMultiMediaLayout,
+    ).toBe('horizontal')
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaLayout: 'masonry' as never }).feed
+        .weiboCardMultiMediaLayout,
+    ).toBe('grid')
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaGridLimit: 12 }).feed.weiboCardMultiMediaGridLimit,
+    ).toBe(12)
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaGridLimit: 8 as never }).feed
+        .weiboCardMultiMediaGridLimit,
+    ).toBe(9)
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaGridMaxWidth: 874 }).feed
+        .weiboCardMultiMediaGridMaxWidth,
+    ).toBe(850)
+    expect(
+      normalizeAppSettings({ weiboCardSingleImageMaxWidth: 155 }).feed.weiboCardSingleImageMaxWidth,
+    ).toBe(160)
+    expect(
+      normalizeAppSettings({ weiboCardSingleImageMaxWidth: 456 }).feed.weiboCardSingleImageMaxWidth,
+    ).toBe(460)
+    expect(
+      normalizeAppSettings({ weiboCardSingleVideoMaxWidth: 1400 }).feed
+        .weiboCardSingleVideoMaxWidth,
+    ).toBe(1200)
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaGridMaxWidth: 1000 }).feed
+        .weiboCardMultiMediaGridMaxWidth,
+    ).toBe(900)
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaStripHeight: 391 }).feed
+        .weiboCardMultiMediaStripHeight,
+    ).toBe(400)
+    expect(
+      normalizeAppSettings({ weiboCardMultiMediaStripHeight: 100 }).feed
+        .weiboCardMultiMediaStripHeight,
+    ).toBe(200)
+    expect(
+      normalizeAppSettings({ commentCardImageDisplay: 'invalid' as never }).feed
+        .commentCardImageDisplay,
+    ).toBe('expanded')
+    expect(normalizeAppSettings({ weiboCardShowAvatar: false }).feed.weiboCardShowAvatar).toBe(
+      false,
+    )
+    expect(
+      normalizeAppSettings({ commentCardShowPublishInfo: true }).feed.commentCardShowPublishInfo,
+    ).toBe(true)
+    expect(normalizeAppSettings({}).navigation.shellLayout).toBe('threads')
+    expect(normalizeAppSettings({ shellLayout: 'x' }).navigation.shellLayout).toBe('x')
+    expect(normalizeAppSettings({ shellLayout: 'deck' as never }).navigation.shellLayout).toBe(
+      'threads',
+    )
     expect(normalizeAppSettings({ columnWidth: 'narrower' }).navigation.columnWidth).toBe(
       'narrower',
     )

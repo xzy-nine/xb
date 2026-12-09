@@ -200,6 +200,7 @@ describe('SettingsDialog', () => {
         multiColumnEnabled: DEFAULT_APP_SETTINGS.features.multiColumnEnabled,
       },
       navigation: {
+        shellLayout: DEFAULT_APP_SETTINGS.navigation.shellLayout,
         columnWidth: DEFAULT_APP_SETTINGS.navigation.columnWidth,
         customColumnWidth: DEFAULT_APP_SETTINGS.navigation.customColumnWidth,
       },
